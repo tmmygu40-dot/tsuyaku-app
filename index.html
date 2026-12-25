@@ -1086,6 +1086,80 @@
         return chain.then(function(){ return results; });
       }
 
+      /* ============ 翻訳結果の文字チェック ============
+         無料翻訳が、意味の分からない文を無理やり別の言葉に
+         当てはめてしまうことがある（例：ミャンマー語を選んだのに
+         英語っぽい文字「itisi pervamib popo」が出る）。
+         そのため、訳が「選んだ相手の言葉らしい文字」を含んでいるか
+         を確認し、含んでいなければ訳として出さず、案内だけを出す。
+         正常な訳（その言葉の文字で書かれた文）は今までどおり出す。 */
+      var TRANSLATION_RETRY_MSG = "うまく訳せませんでした。もう一度、はっきり話してください";
+      var TARGET_SCRIPT = {
+        "ja": /[\u3040-\u30FF\u4E00-\u9FFF]/,
+        "en": /[A-Za-z]/,
+        "zh-CN": /[\u4E00-\u9FFF]/,
+        "zh-TW": /[\u4E00-\u9FFF]/,
+        "ko": /[\uAC00-\uD7AF\u1100-\u11FF]/,
+        "my": /[\u1000-\u109F]/,
+        "th": /[\u0E00-\u0E7F]/,
+        "vi": /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/,
+        "id": /[A-Za-z]/,
+        "ms": /[A-Za-z\u0600-\u06FF]/,
+        "tl": /[A-Za-z]/,
+        "km": /[\u1780-\u17FF]/,
+        "lo": /[\u0E80-\u0EFF]/,
+        "hi": /[\u0900-\u097F]/,
+        "bn": /[\u0980-\u09FF]/,
+        "ur": /[\u0600-\u06FF\u0750-\u077F]/,
+        "ne": /[\u0900-\u097F]/,
+        "si": /[\u0D80-\u0DFF]/,
+        "ta": /[\u0B80-\u0BFF]/,
+        "mn": /[\u0400-\u04FF\u1800-\u18AF]/,
+        "es": /[A-Za-z\u00C0-\u00FF]/,
+        "pt": /[A-Za-z\u00C0-\u00FF]/,
+        "fr": /[A-Za-z\u00C0-\u00FF]/,
+        "de": /[A-Za-z\u00C0-\u00FF]/,
+        "it": /[A-Za-z\u00C0-\u00FF]/,
+        "nl": /[A-Za-z\u00C0-\u00FF]/,
+        "ru": /[\u0400-\u04FF]/,
+        "uk": /[\u0400-\u04FF]/,
+        "pl": /[A-Za-z\u00C0-\u024F]/,
+        "tr": /[A-Za-z\u00C0-\u024F]/,
+        "ar": /[\u0600-\u06FF]/,
+        "fa": /[\u0600-\u06FF]/,
+        "iw": /[\u0590-\u05FF]/,
+        "sw": /[A-Za-z]/,
+        "am": /[\u1200-\u137F]/,
+        "uz": /[A-Za-z\u0400-\u04FF]/,
+        "kk": /[\u0400-\u04FF]/,
+        "sv": /[A-Za-z\u00C0-\u00FF]/,
+        "no": /[A-Za-z\u00C0-\u00FF]/,
+        "da": /[A-Za-z\u00C0-\u00FF]/,
+        "fi": /[A-Za-z\u00C0-\u00FF]/
+      };
+      function isTranslationInTargetScript(text, mm){
+        var pattern = TARGET_SCRIPT[mm];
+        if (!pattern) return true; /* 判定表にない言葉は通す */
+        if (!text || !String(text).trim()) return false;
+        return pattern.test(String(text));
+      }
+      function showTranslationRetryOnly(){
+        lastResult = null;
+        try{ stopTts(); }catch(e){}
+        try{ hideDiag(); }catch(e){}
+        resultEl.className = "result show";
+        resultText.textContent = TRANSLATION_RETRY_MSG;
+        resultText.className = "r-text placeholder";
+        resultText.dir = "ltr";
+        resultText.classList.remove("my");
+        resultOrigWrap.style.display = "none";
+        speakBtn.disabled = true;
+        setStatus(TRANSLATION_RETRY_MSG, true);
+        if (resultEl.scrollIntoView){
+          try{ resultEl.scrollIntoView({ behavior:"smooth", block:"nearest" }); }catch(e){}
+        }
+      }
+
       /* ============ 翻訳して表示 ============ */
       function doTranslate(rawText){
         var text = (rawText || "").trim();
@@ -1100,7 +1174,12 @@
         }, fromMm, toMm).catch(function(){
           return translateAll(chunks, translateMyMemory, fromMm, toMm);
         }).then(function(results){
-          showResult(text, joinParts(results, toMm));
+          var translated = joinParts(results, toMm);
+          if (!isTranslationInTargetScript(translated, toMm)){
+            showTranslationRetryOnly();
+            return;
+          }
+          showResult(text, translated);
         }).catch(function(){
           setStatus("翻訳できませんでした。ネットの接続を確認するか、短い文でもう一度お試しください。無料翻訳の1日の上限に達した可能性もあります。", true);
         });
@@ -1112,6 +1191,10 @@
       /* 翻訳結果を表示して読み上げる。方向（fMm→tMm）を引数で受け取る。
          戻り値は読み上げが終わったら解決する Promise。 */
       function renderResult(fromText, toText, fMm, tMm){
+        if (!isTranslationInTargetScript(toText, tMm)){
+          showTranslationRetryOnly();
+          return Promise.resolve();
+        }
         var fromL = langByMm(fMm), toL = langByMm(tMm);
         lastResult = { fromText: fromText, toText: toText, toMm: tMm };
         resultEl.className = "result show" + (tMm === "my" ? " to-my" : "");
