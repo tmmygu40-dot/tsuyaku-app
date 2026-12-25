@@ -1,0 +1,1557 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- 送り元ページの情報（リファラー）を一切送らない。
+         Google読み上げは、ページのURLが送られると音声の代わりに404を返すため
+         （実測で確認：送り元なしだと音声が返る）。これが音が出なかった原因。 -->
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="data:," />
+    <title>通訳アプリ 試作品（世界の言葉）</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://translate.google.com" />
+    <link rel="preconnect" href="https://translate.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Noto+Sans+Myanmar:wght@400;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      :root{
+        --bg:#eef3f1;
+        --surface:#ffffff;
+        --surface-2:#e2ece8;
+        --ink:#14201c;
+        --ink-soft:#48584f;
+        --line:#c9d8d2;
+        --teal:#0b6e5d;
+        --teal-deep:#084c40;
+        --gold:#e8a812;
+        --gold-soft:#fdf0cd;
+        --red:#c8402a;
+        --my-bg:#fdf6e0;
+        --ja-bg:#e7f2ee;
+        --shadow:0 10px 28px rgba(10,50,42,.12);
+        --radius:20px;
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#0d1512;
+          --surface:#16211d;
+          --surface-2:#1e2e28;
+          --ink:#eef5f1;
+          --ink-soft:#a9bcb2;
+          --line:#2c4038;
+          --teal:#2ea88f;
+          --teal-deep:#1d7a64;
+          --gold:#f0bc2e;
+          --gold-soft:#3a2f10;
+          --red:#e0684f;
+          --my-bg:#2b2410;
+          --ja-bg:#122b24;
+          --shadow:0 10px 28px rgba(0,0,0,.45);
+        }
+      }
+      *{ box-sizing:border-box; }
+      html{ -webkit-text-size-adjust:100%; }
+      body{
+        margin:0;
+        background:var(--bg);
+        color:var(--ink);
+        font-family:"Noto Sans JP", system-ui, sans-serif;
+        line-height:1.55;
+      }
+      .my{ font-family:"Noto Sans Myanmar","Noto Sans JP",sans-serif; }
+      .wrap{ max-width:860px; margin:0 auto; padding:8px 12px 48px; }
+
+      /* ---------- Interpreter panel (first screen) ---------- */
+      .panel{
+        background:var(--surface);
+        border:1px solid var(--line);
+        border-radius:var(--radius);
+        box-shadow:var(--shadow);
+        padding:10px 14px 12px;
+      }
+      .lang-row{ display:grid; grid-template-columns:minmax(0,1fr) 52px minmax(0,1fr); gap:6px; align-items:end; }
+      .lang-field{ min-width:0; }
+      .lang-field label{ display:block; font-size:.78rem; font-weight:800; color:var(--ink-soft); margin-bottom:3px; }
+      .lang-field select{
+        width:100%; appearance:none; -webkit-appearance:none;
+        font-family:inherit; font-size:.98rem; font-weight:800; color:var(--ink);
+        background:var(--surface-2); border:2px solid var(--line); border-radius:12px;
+        padding:10px 26px 10px 10px; min-height:48px; cursor:pointer;
+        text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2348584f' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat:no-repeat; background-position:right 8px center;
+      }
+      .lang-field select:focus{ outline:none; border-color:var(--teal); }
+      /* 言葉を選ぶボタン（一覧は自前シートで出す。OS標準の一覧は文字が大きく見にくいため） */
+      .lang-btn{
+        width:100%; appearance:none; cursor:pointer;
+        font-family:inherit; font-size:.98rem; font-weight:800; color:var(--ink);
+        background:var(--surface-2); border:2px solid var(--line); border-radius:12px;
+        padding:10px; min-height:48px;
+        display:flex; align-items:center; justify-content:space-between; gap:6px;
+        text-align:left;
+      }
+      .lang-btn:focus{ outline:none; border-color:var(--teal); }
+      .lang-btn .lang-btn-name{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .lang-btn svg{ width:16px; height:16px; flex:none; color:var(--ink-soft); }
+
+      /* ---------- 言葉の一覧シート ---------- */
+      .picker-backdrop{
+        position:fixed; inset:0; z-index:50;
+        background:rgba(10,25,20,.5);
+        display:flex; align-items:flex-end; justify-content:center;
+      }
+      .picker-backdrop[hidden]{ display:none; }
+      .picker{
+        background:var(--surface); width:100%; max-width:560px;
+        max-height:82vh; display:flex; flex-direction:column;
+        border-radius:20px 20px 0 0; box-shadow:var(--shadow);
+        padding-bottom:max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      @media (min-width:640px){
+        .picker-backdrop{ align-items:center; padding:24px; }
+        .picker{ border-radius:20px; max-height:76vh; }
+      }
+      .picker-head{
+        display:flex; align-items:center; justify-content:space-between;
+        padding:14px 16px 10px; border-bottom:1px solid var(--line); flex:none;
+      }
+      .picker-title{ margin:0; font-size:1rem; font-weight:900; }
+      .picker-close{
+        appearance:none; border:1.5px solid var(--line); background:var(--surface);
+        color:var(--ink-soft); border-radius:50%; cursor:pointer;
+        width:40px; height:40px; flex:none;
+        display:inline-flex; align-items:center; justify-content:center;
+      }
+      .picker-close svg{ width:20px; height:20px; }
+      .picker-list{ overflow-y:auto; -webkit-overflow-scrolling:touch; }
+      .picker-item{
+        appearance:none; border:none; background:none; cursor:pointer;
+        width:100%; min-height:46px;
+        display:flex; align-items:center; gap:10px;
+        padding:9px 16px;
+        font-family:inherit; text-align:left; color:var(--ink);
+        border-bottom:1px solid var(--line);
+      }
+      .picker-item:last-child{ border-bottom:none; }
+      .picker-item .p-ja{ font-size:.95rem; font-weight:700; white-space:nowrap; flex:none; }
+      .picker-item .p-native{ font-size:.85rem; color:var(--ink-soft); margin-left:auto; text-align:right; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .picker-item.selected{ background:var(--surface-2); }
+      .picker-item.selected .p-ja{ color:var(--teal-deep); }
+      @media (prefers-color-scheme: dark){ .picker-item.selected .p-ja{ color:var(--teal); } }
+      .picker-item .p-check{ width:20px; height:20px; flex:none; color:var(--teal); display:inline-flex; }
+      .picker-item .p-check svg{ width:20px; height:20px; }
+      /* 言葉の入れ替えボタン（方向を切り替える主役なので、塗りつぶして目立たせる） */
+      .swap-btn{
+        appearance:none; border:2px solid var(--teal); background:var(--teal);
+        color:#fff; border-radius:50%; cursor:pointer;
+        width:48px; height:48px; margin-bottom:2px;
+        display:inline-flex; align-items:center; justify-content:center;
+        box-shadow:0 4px 12px rgba(11,110,93,.3);
+      }
+      @media (prefers-color-scheme: dark){ .swap-btn{ background:var(--teal-deep); border-color:var(--teal-deep); } }
+      .swap-btn:active{ transform:scale(.94); }
+      .swap-btn svg{ width:24px; height:24px; }
+      .lang-count{ margin:0 0 10px; font-size:.98rem; font-weight:700; color:var(--ink-soft); }
+      .lang-count b{ color:var(--teal-deep); font-size:1.1rem; }
+      @media (prefers-color-scheme: dark){ .lang-count b{ color:var(--teal); } }
+      .lead-note{ margin:0 4px 10px; font-size:.95rem; color:var(--ink-soft); line-height:1.65; }
+      .lead-note:last-child{ margin-bottom:0; }
+
+      .mic-zone{ text-align:center; padding:8px 0 0; }
+      .mic-btn{
+        appearance:none; border:none; cursor:pointer;
+        width:138px; height:138px; border-radius:50%;
+        background:var(--teal); color:#fff;
+        display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:5px;
+        box-shadow:0 12px 26px rgba(11,110,93,.35);
+        font-family:inherit;
+        transition:transform .15s ease, background .15s ease;
+      }
+      .mic-btn:active{ transform:scale(.96); }
+      .mic-btn svg{ width:48px; height:48px; }
+      .mic-btn .mic-label{ font-size:1.08rem; font-weight:900; }
+      .mic-btn.listening{ background:var(--red); animation:pulse 1.2s ease-in-out infinite; }
+      @keyframes pulse{
+        0%,100%{ box-shadow:0 0 0 0 rgba(200,64,42,.45); }
+        50%{ box-shadow:0 0 0 18px rgba(200,64,42,0); }
+      }
+      @media (prefers-reduced-motion: reduce){
+        .mic-btn.listening{ animation:none; }
+        .mic-btn{ transition:none; }
+      }
+      .status{
+        margin:6px auto 0; min-height:1.4em;
+        font-size:.9rem; font-weight:700; color:var(--ink-soft);
+        max-width:32em; line-height:1.4;
+      }
+      .status.err{ color:var(--red); }
+
+      .type-row{
+        margin-top:16px;
+        background:var(--surface); border:1px solid var(--line); border-radius:16px;
+        padding:12px 14px;
+      }
+      .type-row .type-label{ margin:0 0 8px; font-size:.95rem; font-weight:800; color:var(--ink-soft); }
+      .type-flex{ display:flex; gap:8px; }
+      .type-flex textarea{
+        flex:1; min-width:0; min-height:52px; resize:vertical;
+        font-family:inherit; font-size:1.05rem; line-height:1.45;
+        padding:10px 12px; border-radius:12px;
+        border:2px solid var(--line); background:var(--bg); color:var(--ink);
+      }
+      .type-flex textarea:focus{ outline:none; border-color:var(--teal); }
+      .translate-btn{
+        appearance:none; border:none; cursor:pointer; align-self:stretch; flex:none;
+        background:var(--teal-deep); color:#fff; border-radius:12px;
+        font-family:inherit; font-size:1rem; font-weight:900;
+        padding:0 16px; min-width:92px; min-height:52px;
+      }
+
+      /* ---------- 写真で翻訳 ---------- */
+      .camera-row{
+        margin-top:16px;
+        background:var(--surface); border:1px solid var(--line); border-radius:16px;
+        padding:14px;
+      }
+      .camera-row .type-label{ margin:0 0 4px; font-size:.95rem; font-weight:800; color:var(--ink-soft); }
+      .camera-note{ margin:0 0 12px; font-size:.92rem; color:var(--ink-soft); line-height:1.6; }
+      .camera-btn{
+        appearance:none; border:none; cursor:pointer; width:100%;
+        background:var(--teal); color:#fff; border-radius:14px;
+        font-family:inherit; font-size:1.15rem; font-weight:900;
+        min-height:64px; padding:14px 16px;
+        display:flex; align-items:center; justify-content:center; gap:10px;
+        box-shadow:0 8px 20px rgba(11,110,93,.28);
+      }
+      .camera-btn:active{ transform:scale(.98); }
+      .camera-btn:disabled{ opacity:.55; cursor:default; box-shadow:none; }
+      .camera-btn svg{ width:30px; height:30px; flex:none; }
+      .camera-preview-wrap{ margin-top:12px; text-align:center; }
+      .camera-preview-wrap img{
+        max-width:100%; max-height:260px; border-radius:12px;
+        border:1px solid var(--line); object-fit:contain; background:var(--bg);
+      }
+      .camera-progress{
+        margin-top:10px; height:10px; border-radius:999px;
+        background:var(--surface-2); overflow:hidden;
+      }
+      .camera-progress[hidden]{ display:none; }
+      .camera-progress-bar{
+        height:100%; width:0%; background:var(--teal);
+        border-radius:999px; transition:width .25s ease;
+      }
+      @media (prefers-reduced-motion: reduce){ .camera-progress-bar{ transition:none; } }
+      .camera-status{ margin:8px auto 0; min-height:1.4em; font-size:.92rem; font-weight:700; color:var(--ink-soft); line-height:1.5; text-align:center; }
+      .camera-status.err{ color:var(--red); }
+      .camera-ocr{
+        margin:10px 0 0; padding:10px 12px; border-radius:10px;
+        background:var(--bg); border:1px solid var(--line);
+        font-size:.95rem; line-height:1.6; overflow-wrap:anywhere; text-align:left;
+      }
+      .camera-ocr[hidden]{ display:none; }
+      .camera-ocr b{ display:block; font-size:.8rem; color:var(--ink-soft); margin-bottom:4px; }
+
+      /* ---------- Result ---------- */
+      .result{
+        margin-top:10px; border-radius:16px; padding:12px 14px;
+        border:3px solid var(--teal); background:var(--ja-bg);
+        display:none;
+      }
+      .result.show{ display:block; }
+      .result.to-my{ border-color:var(--gold); background:var(--my-bg); }
+      .result .r-text{
+        margin:0; font-weight:900; line-height:1.4;
+        font-size:clamp(1.8rem, 7.6vw, 2.6rem);
+        letter-spacing:.01em;
+        overflow-wrap:anywhere;
+      }
+      /* 翻訳された相手の言葉が主役。ミャンマー語は一番大きく・太く見せる */
+      .result .r-text.my{
+        font-size:clamp(2rem, 9vw, 3rem);
+        line-height:1.6;
+      }
+      .result .r-text.placeholder{ font-size:1.15rem; font-weight:700; color:var(--ink-soft); }
+      /* 元の文は控えめに小さく */
+      .result .r-orig{
+        margin:10px 0 0; padding-top:6px; border-top:1px solid var(--line);
+        font-size:.82rem; color:var(--ink-soft); overflow-wrap:anywhere;
+      }
+      .result .r-orig b{ color:var(--ink-soft); font-weight:600; }
+      .r-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+      .r-actions button{
+        appearance:none; cursor:pointer; border-radius:10px;
+        font-family:inherit; font-size:.9rem; font-weight:700;
+        padding:6px 14px; min-height:42px;
+        border:1.5px solid var(--line); background:var(--surface); color:var(--ink-soft);
+        display:inline-flex; align-items:center; gap:7px;
+      }
+      .r-actions button.primary{ flex:0 1 auto; justify-content:center; }
+      .r-actions button:disabled{ opacity:.45; cursor:default; }
+      @media (prefers-color-scheme: dark){ .r-actions button{ color:var(--ink-soft); } }
+      .r-actions button.primary{ background:var(--surface); color:var(--ink-soft); border-color:var(--line); }
+      .r-actions svg{ width:19px; height:19px; flex:none; }
+      /* 音声が出なかった時、どの段階で失敗したかを見せる欄 */
+      .r-diag{
+        margin:10px 0 0; padding-top:8px; border-top:1px dashed var(--line);
+        font-size:.8rem; line-height:1.65; color:var(--ink-soft);
+        overflow-wrap:anywhere;
+      }
+
+      /* ---------- How to use (below the first screen) ---------- */
+      .section{ margin-top:28px; }
+      .section h2{
+        font-size:1.25rem; font-weight:900; margin:0 0 10px;
+        display:flex; align-items:center; gap:10px;
+      }
+      .section h2::before{ content:""; width:10px; height:24px; border-radius:4px; background:var(--gold); flex:none; }
+      .howto{
+        background:var(--surface); border:1px solid var(--line); border-radius:16px;
+        padding:16px 18px;
+      }
+      .howto ol{ margin:0; padding-left:1.4em; color:var(--ink-soft); font-size:.95rem; line-height:1.7; }
+      .howto ol li{ margin-bottom:6px; }
+      .howto ol li:last-child{ margin-bottom:0; }
+      .howto ol b{ color:var(--ink); }
+
+      footer{ margin-top:28px; color:var(--ink-soft); font-size:.88rem; text-align:center; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <!-- Interpreter -->
+      <section class="panel" aria-label="通訳">
+        <div class="lang-row">
+          <div class="lang-field">
+            <label for="fromLang">話す人の言葉</label>
+            <button type="button" class="lang-btn" id="fromLang" aria-haspopup="dialog" aria-label="話す人の言葉を選ぶ">
+              <span class="lang-btn-name" id="fromLangName"></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+          <button type="button" class="swap-btn" id="swapBtn" aria-label="言葉を入れ替える">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
+          </button>
+          <div class="lang-field">
+            <label for="toLang">相手の言葉</label>
+            <button type="button" class="lang-btn" id="toLang" aria-haspopup="dialog" aria-label="相手の言葉を選ぶ">
+              <span class="lang-btn-name" id="toLangName"></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="mic-zone">
+          <button type="button" class="mic-btn" id="micBtn" aria-label="マイクで話す">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            <span class="mic-label" id="micLabel">押して話す</span>
+          </button>
+          <p class="status" id="status" role="status">ボタンを押して話してください。終わったら、もう一度押してください。</p>
+        </div>
+
+
+        <div class="result show" id="result" aria-live="polite">
+          <p class="r-text placeholder" id="resultText">ここに翻訳が出ます</p>
+          <p class="r-orig" id="resultOrigWrap" style="display:none"><b>元の文：</b><span id="resultOrig"></span></p>
+          <div class="r-actions">
+            <button type="button" class="primary" id="speakBtn" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              音声で聞かせる
+            </button>
+          </div>
+          <p class="r-diag" id="ttsDiag" style="display:none"></p>
+        </div>
+
+      </section>
+
+      <!-- Photo to translate -->
+      <div class="camera-row">
+        <p class="type-label">写真で翻訳する</p>
+        <p class="camera-note">看板やメニューなどを撮ると、文字を読み取って、いま設定してある言葉で翻訳します。訳は上の大きな文字で出て、音声でも聞かせます。</p>
+        <button type="button" class="camera-btn" id="cameraBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          写真を撮る・選ぶ
+        </button>
+        <input type="file" id="cameraInput" accept="image/*" hidden />
+        <div class="camera-preview-wrap" id="cameraPreviewWrap" hidden>
+          <img id="cameraPreview" alt="選んだ写真" />
+        </div>
+        <div class="camera-progress" id="cameraProgress" hidden><div class="camera-progress-bar" id="cameraProgressBar"></div></div>
+        <p class="camera-status" id="cameraStatus" role="status"></p>
+        <p class="camera-ocr" id="cameraOcr" hidden><b>読み取った文字</b><span id="cameraOcrText"></span></p>
+      </div>
+
+      <!-- Type to translate (below the first screen, just above How to use) -->
+      <div class="type-row">
+        <p class="type-label">打って翻訳する</p>
+        <div class="type-flex">
+          <textarea id="typeInput" rows="1" placeholder="例：タクシーを呼んでください"></textarea>
+          <button type="button" class="translate-btn" id="translateBtn">翻訳する</button>
+        </div>
+      </div>
+
+      <!-- How to use -->
+      <section class="section" aria-label="使い方">
+        <h2>使い方</h2>
+        <div class="howto">
+          <p class="lang-count">日本語と、世界の主要 <b id="langCount"></b> か国語から選べます</p>
+          <ol>
+            <li><b>言葉を選ぶ</b> ― 上の左が話す人、右が相手の言葉です。真ん中のボタで入れ替えられます。</li>
+            <li><b>大きなボタンを押して話す</b> ― 考えて間が空いても大丈夫です。話し終わったら、もう一度ボタンを押してください。声が出せない時は、打って「翻訳する」でも同じです。聞き取りの確かさが足りない時は、関係ない変な訳を出さないよう翻訳せず、「うまく聞き取れませんでした。もう一度、はっきり話してください」と案内します。</li>
+            <li><b>翻訳を見せる・聞かせる</b> ― 翻訳は最初の画面の中に出ます。画面を相手に見せるか、「音声で聞かせる」を押して音で聞かせてください。</li>
+            <li><b>相手に話してもらう時</b> ― 言葉を入れ替えてから、ボタンを相手に渡してください。</li>
+            <li><b>看板やメニューを読む時</b> ― 「写真を撮る・選ぶ」を押して写真を撮るか、保存した写真を選んでください。文字を読み取って翻訳し、大きな文字で出して音声でも聞かせます。先に、写真の文字の言葉が左、訳したい言葉が右になるよう設定してください。写真の読み取りは無料の仕組みのため精度に限界があり、ぼやけた文字など信用できない読み取りは翻訳せず、撮り直しの案内を出します。</li>
+          </ol>
+          <p class="lead-note" style="margin-top:12px">うるさい場所への備えとして、対応している端末・ブラウザでは、聞き取りの前に周りの音を抑える設定でマイクを開くようにしています。ただし効き方は端末やブラウザによって違い、効かない場合もあります。読み上げは大きめにする調整が入っています。話す時は、スマホを口に近づけて話すのが一番確実です。</p>
+          <p class="lead-note">選んだ言葉の組み合わせは覚えておくので、次に開いた時もそのまま出ます。</p>
+          <p class="lead-note">長い文は自動で短く区切って訳しますが、一文を短く区切って話すと、より正確に伝わります。無料の翻訳・読み上げには回数の上限があり、どちらもネット接続が必要です。</p>
+        </div>
+      </section>
+
+      <footer>試作品です。翻訳と読み上げには、無料のサービス（Google翻訳・Google読み上げ／MyMemory）を使っています。写真の文字の読み取りには無料のライブラリ（Tesseract.js）を使い、初めて使う時は言葉のデータを読み込むため少し時間がかかります。音声の聞き取りは端末の機能を使い、対応していない言葉では使えないことがあります。</footer>
+    </div>
+
+    <!-- 言葉を選ぶ一覧シート -->
+    <div class="picker-backdrop" id="pickerBackdrop" hidden>
+      <div class="picker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+        <div class="picker-head">
+          <p class="picker-title" id="pickerTitle">言葉を選ぶ</p>
+          <button type="button" class="picker-close" id="pickerClose" aria-label="閉じる">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="picker-list" id="pickerList" role="listbox" aria-label="言葉の一覧"></div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.4/dist/tesseract.min.js"></script>
+    <script>
+    (function(){
+      "use strict";
+
+      
+      /* ============ 言語リスト（日本語＋世界の主要40か国語） ============
+         code: 音声認識・読み上げ用 / mm: MyMemory翻訳用 / ja: 日本語名 / native: その言葉での名前 */
+      var LANGS = [
+        {code:"ja-JP",    mm:"ja",    ja:"日本語",           native:"日本語"},
+        {code:"en-US",    mm:"en",    ja:"英語",             native:"English"},
+        {code:"zh-CN",    mm:"zh-CN", ja:"中国語（簡体字）", native:"中文（简体）"},
+        {code:"zh-TW",    mm:"zh-TW", ja:"中国語（繁体字）", native:"中文（繁體）"},
+        {code:"ko-KR",    mm:"ko",    ja:"韓国語",           native:"한국어"},
+        {code:"my-MM",    mm:"my",    ja:"ミャンマー語",     native:"မြန်မာ"},
+        {code:"th-TH",    mm:"th",    ja:"タイ語",           native:"ไทย"},
+        {code:"vi-VN",    mm:"vi",    ja:"ベトナム語",       native:"Tiếng Việt"},
+        {code:"id-ID",    mm:"id",    ja:"インドネシア語",   native:"Bahasa Indonesia"},
+        {code:"ms-MY",    mm:"ms",    ja:"マレー語",         native:"Bahasa Melayu"},
+        {code:"fil-PH",   mm:"tl",    ja:"フィリピン語",     native:"Filipino"},
+        {code:"km-KH",    mm:"km",    ja:"クメール語",       native:"ខ្មែរ"},
+        {code:"lo-LA",    mm:"lo",    ja:"ラオス語",         native:"ລາວ"},
+        {code:"hi-IN",    mm:"hi",    ja:"ヒンディー語",     native:"हिन्दी"},
+        {code:"bn-IN",    mm:"bn",    ja:"ベンガル語",       native:"বাংলা"},
+        {code:"ur-PK",    mm:"ur",    ja:"ウルドゥー語",     native:"اردو", rtl:true},
+        {code:"ne-NP",    mm:"ne",    ja:"ネパール語",       native:"नेपाली"},
+        {code:"si-LK",    mm:"si",    ja:"シンハラ語",       native:"සිංහල"},
+        {code:"ta-IN",    mm:"ta",    ja:"タミル語",         native:"தமிழ்"},
+        {code:"mn-MN",    mm:"mn",    ja:"モンゴル語",       native:"Монгол"},
+        {code:"es-ES",    mm:"es",    ja:"スペイン語",       native:"Español"},
+        {code:"pt-PT",    mm:"pt",    ja:"ポルトガル語",     native:"Português"},
+        {code:"fr-FR",    mm:"fr",    ja:"フランス語",       native:"Français"},
+        {code:"de-DE",    mm:"de",    ja:"ドイツ語",         native:"Deutsch"},
+        {code:"it-IT",    mm:"it",    ja:"イタリア語",       native:"Italiano"},
+        {code:"nl-NL",    mm:"nl",    ja:"オランダ語",       native:"Nederlands"},
+        {code:"ru-RU",    mm:"ru",    ja:"ロシア語",         native:"Русский"},
+        {code:"uk-UA",    mm:"uk",    ja:"ウクライナ語",     native:"Українська"},
+        {code:"pl-PL",    mm:"pl",    ja:"ポーランド語",     native:"Polski"},
+        {code:"tr-TR",    mm:"tr",    ja:"トルコ語",         native:"Türkçe"},
+        {code:"ar-SA",    mm:"ar",    ja:"アラビア語",       native:"العربية", rtl:true},
+        {code:"fa-IR",    mm:"fa",    ja:"ペルシャ語",       native:"فارسی", rtl:true},
+        {code:"he-IL",    mm:"iw",    ja:"ヘブライ語",       native:"עברית", rtl:true},
+        {code:"sw-KE",    mm:"sw",    ja:"スワヒリ語",       native:"Kiswahili"},
+        {code:"am-ET",    mm:"am",    ja:"アムハラ語",       native:"አማርኛ"},
+        {code:"uz-UZ",    mm:"uz",    ja:"ウズベク語",       native:"Oʻzbek"},
+        {code:"kk-KZ",    mm:"kk",    ja:"カザフ語",         native:"Қазақша"},
+        {code:"sv-SE",    mm:"sv",    ja:"スウェーデン語",   native:"Svenska"},
+        {code:"nb-NO",    mm:"no",    ja:"ノルウェー語",     native:"Norsk"},
+        {code:"da-DK",    mm:"da",    ja:"デンマーク語",     native:"Dansk"},
+        {code:"fi-FI",    mm:"fi",    ja:"フィンランド語",   native:"Suomi"}
+      ];
+      function langByMm(mm){
+        for (var i=0;i<LANGS.length;i++){ if (LANGS[i].mm===mm) return LANGS[i]; }
+        return LANGS[0];
+      }
+
+
+      /* ============ 状態 ============ */
+      var fromMm = "ja"; /* 話す人の言葉（MyMemoryコード） */
+      var toMm = "my";   /* 相手の言葉（MyMemoryコード） */
+
+      /* 前回選んだ言葉の組み合わせを、この端末に覚えておく */
+      var STORE_KEY = "tsuyaku-lang-pair";
+      function mmExists(mm){
+        for (var i=0;i<LANGS.length;i++){ if (LANGS[i].mm===mm) return true; }
+        return false;
+      }
+      function savePair(){
+        try{
+          window.localStorage.setItem(STORE_KEY, JSON.stringify({ from: fromMm, to: toMm }));
+        }catch(e){}
+      }
+      try{
+        var savedPair = JSON.parse(window.localStorage.getItem(STORE_KEY) || "null");
+        if (savedPair && mmExists(savedPair.from) && mmExists(savedPair.to) && savedPair.from !== savedPair.to){
+          fromMm = savedPair.from;
+          toMm = savedPair.to;
+        }
+      }catch(e){}
+      var lastResult = null;   /* {fromText, toText, toMm} */
+
+      var statusEl = document.getElementById("status");
+      var micBtn = document.getElementById("micBtn");
+      var micLabel = document.getElementById("micLabel");
+      var resultEl = document.getElementById("result");
+      var resultText = document.getElementById("resultText");
+      var resultOrig = document.getElementById("resultOrig");
+      var resultOrigWrap = document.getElementById("resultOrigWrap");
+      var speakBtn = document.getElementById("speakBtn");
+      var typeInput = document.getElementById("typeInput");
+      var fromSel = document.getElementById("fromLang");
+      var toSel = document.getElementById("toLang");
+
+      function setStatus(msg, isErr){
+        statusEl.textContent = msg;
+        statusEl.className = "status" + (isErr ? " err" : "");
+      }
+
+      /* ============ 言葉の選択 ============
+         OS標準のプルダウンは一覧の文字が大きく見にくいので、
+         文字を少し小さくした自前の一覧シートで選ぶ形にした。 */
+      var fromNameEl = document.getElementById("fromLangName");
+      var toNameEl = document.getElementById("toLangName");
+      function langLabel(L){ return L.ja + "（" + L.native + "）"; }
+      function updateLangButtons(){
+        fromNameEl.textContent = langLabel(langByMm(fromMm));
+        toNameEl.textContent = langLabel(langByMm(toMm));
+      }
+      document.getElementById("langCount").textContent = String(LANGS.length - 1);
+
+      var pickerBackdrop = document.getElementById("pickerBackdrop");
+      var pickerList = document.getElementById("pickerList");
+      var pickerTitle = document.getElementById("pickerTitle");
+      var pickerTarget = "from"; /* "from"=話す人 / "to"=相手 */
+      var pickerLastFocus = null;
+
+      function openPicker(target){
+        pickerTarget = target;
+        pickerLastFocus = document.activeElement;
+        var current = (target === "from") ? fromMm : toMm;
+        pickerTitle.textContent = (target === "from") ? "話す人の言葉を選ぶ" : "相手の言葉を選ぶ";
+        pickerList.innerHTML = "";
+        LANGS.forEach(function(L){
+          var item = document.createElement("button");
+          item.type = "button";
+          item.className = "picker-item" + (L.mm === current ? " selected" : "");
+          item.setAttribute("role", "option");
+          item.setAttribute("aria-selected", L.mm === current ? "true" : "false");
+          var ja = document.createElement("span");
+          ja.className = "p-ja";
+          ja.textContent = L.ja;
+          var nat = document.createElement("span");
+          nat.className = "p-native";
+          nat.textContent = L.native;
+          item.appendChild(ja);
+          item.appendChild(nat);
+          if (L.mm === current){
+            var check = document.createElement("span");
+            check.className = "p-check";
+            check.setAttribute("aria-hidden", "true");
+            check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+            item.appendChild(check);
+          }
+          item.addEventListener("click", function(){
+            if (pickerTarget === "from") setFrom(L.mm);
+            else setTo(L.mm);
+            closePicker();
+          });
+          pickerList.appendChild(item);
+        });
+        pickerBackdrop.hidden = false;
+        document.body.style.overflow = "hidden";
+        /* 今選ばれている言葉が見える位置までスクロールしておく */
+        var sel = pickerList.querySelector(".picker-item.selected");
+        if (sel) pickerList.scrollTop = Math.max(0, sel.offsetTop - pickerList.clientHeight / 2 + sel.offsetHeight / 2);
+      }
+      function closePicker(){
+        pickerBackdrop.hidden = true;
+        document.body.style.overflow = "";
+        if (pickerLastFocus && pickerLastFocus.focus) pickerLastFocus.focus();
+      }
+      document.getElementById("pickerClose").addEventListener("click", closePicker);
+      pickerBackdrop.addEventListener("click", function(ev){
+        if (ev.target === pickerBackdrop) closePicker();
+      });
+      document.addEventListener("keydown", function(ev){
+        if (ev.key === "Escape" && !pickerBackdrop.hidden) closePicker();
+      });
+
+      function updateForPair(){
+        updateLangButtons();
+        var fromL = langByMm(fromMm), toL = langByMm(toMm);
+        if (fromMm === "ja") typeInput.placeholder = "例：タクシーを呼んでください";
+        else if (fromMm === "my") typeInput.placeholder = "ဥပမာ: တက္ကစီ ခေါ်ပေးပါ";
+        else typeInput.placeholder = fromL.ja + "で、話したい文を打ってください";
+        typeInput.dir = fromL.rtl ? "rtl" : "ltr";
+        typeInput.classList.toggle("my", fromMm === "my");
+        savePair();
+        setStatus(fromL.ja + "で話すと、" + toL.ja + "が出ます。考えながら、ゆっくりで大丈夫です。");
+      }
+      function setFrom(mm){
+        fromMm = mm;
+        if (fromMm === toMm){ /* 同じ言葉になったら相手側を入れ替える */
+          toMm = (fromMm === "ja") ? "my" : "ja";
+        }
+        updateForPair();
+      }
+      function setTo(mm){
+        toMm = mm;
+        if (toMm === fromMm){
+          fromMm = (toMm === "ja") ? "my" : "ja";
+        }
+        updateForPair();
+      }
+      fromSel.addEventListener("click", function(){ openPicker("from"); });
+      toSel.addEventListener("click", function(){ openPicker("to"); });
+      document.getElementById("swapBtn").addEventListener("click", function(){
+        var t = fromMm; fromMm = toMm; toMm = t;
+        updateForPair();
+      });
+      updateForPair();
+
+      /* ============ 音声読み上げ ============ */
+      function pickVoice(langCode){
+        try{
+          var voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+          var full = langCode.toLowerCase(), base = full.split("-")[0];
+          var i, vl;
+          for (i=0;i<voices.length;i++){ /* 完全一致を優先 */
+            vl = (voices[i].lang || "").toLowerCase().replace("_","-");
+            if (vl === full) return voices[i];
+          }
+          for (i=0;i<voices.length;i++){ /* 言語コードの前方一致 */
+            vl = (voices[i].lang || "").toLowerCase().replace("_","-");
+            if (vl.split("-")[0] === base) return voices[i];
+          }
+        }catch(e){}
+        return null;
+      }
+      /* Google系サービスで使う言語コード（ヘブライ語だけ MyMemory と違う） */
+      function gtCode(mm){ return mm === "iw" ? "he" : mm; }
+
+      /* ============ 読み上げ ============
+         端末にその言葉の音声が入っていなくても音が出るよう、
+         Google の無料読み上げを使う（ミャンマー語でも音声が返ることは確認済み）。
+
+         【音が出なかった原因（実測で確認）】
+         Google読み上げは、リクエストに送り元ページの情報（リファラー）が
+         付いていると、音声の代わりに「404」を返す。送り元が無ければ
+         正常に音声（MP3）が返る。前の実装は audio 要素のプロパティで
+         送り元を消そうとしていたが、端末によっては効かず404になり、
+         再生失敗→端末の音声に落ちて「端末が非対応」という表示に
+         なっていた。対策として、ページ全体で送り元を送らない設定
+         （head の meta referrer）を入れた上で、次の順に試す：
+           方法1：音声ファイルを一度取得（fetch）してから再生する
+           方法2：audio 要素で直接再生する（接続先・方式を変えて順に）
+           方法3：端末の音声（予備）
+         各段階の結果は記録し、全部ダメだった時は結果欄の下に
+         「どの段階で・なぜ失敗したか」を表示する。
+         自動再生が端末に止められた場合は失敗とみなさず、
+         「音声で聞かせる」ボタンを押してもらう案内を出す。 */
+      function splitForTts(text){
+        var parts = text.match(/[^。．.!?！？။\n]+[。．.!?！？။]?/g) || [text];
+        var chunks = [], cur = "";
+        parts.forEach(function(p){
+          p = p.trim();
+          if (!p) return;
+          while (p.length > 180){ /* 読み上げ側の長さ上限に合わせて区切る */
+            var cut = p.lastIndexOf(" ", 180);
+            if (cut < 40) cut = 180;
+            chunks.push(p.slice(0, cut).trim());
+            p = p.slice(cut).trim();
+          }
+          if (cur && (cur + " " + p).length > 180){ chunks.push(cur); cur = p; }
+          else cur = cur ? cur + " " + p : p;
+        });
+        if (cur) chunks.push(cur);
+        return chunks.length ? chunks : [text];
+      }
+
+      var ttsAudio = null;   /* 再生専用の audio 要素（使い回す） */
+      var ttsSeq = 0; /* 読み上げの世代。新しい読み上げで古い再生を止める */
+
+      /* 段階ごとの結果の記録（失敗した時に、どこで失敗したかを表示する） */
+      var ttsLog = [];
+      var ttsDiagEl = document.getElementById("ttsDiag");
+      function logStage(name, result){
+        for (var i=0;i<ttsLog.length;i++){
+          if (ttsLog[i].name === name){ ttsLog[i].result = result; return; }
+        }
+        ttsLog.push({ name:name, result:result });
+      }
+      function showDiag(){
+        if (!ttsLog.length){ ttsDiagEl.style.display = "none"; return; }
+        var parts = [];
+        ttsLog.forEach(function(s){ parts.push(s.name + "：" + s.result); });
+        ttsDiagEl.textContent = "音声の確認結果 ― " + parts.join(" ／ ");
+        ttsDiagEl.style.display = "";
+      }
+      function hideDiag(){ ttsDiagEl.style.display = "none"; }
+      function errLabel(err){
+        if (!err) return "不明なエラー";
+        if (err.message === "load error") return "読み込みエラー（音声が返りませんでした）";
+        if (err.message === "timeout" || err.message === "時間切れ") return "時間切れ（応答が遅すぎました）";
+        if (err.message === "音声ファイルが空でした") return "音声ファイルが空でした";
+        if (err.name === "TypeError") return "通信エラー（ネット接続の確認を）";
+        return (err.name || "エラー") + (err.message ? "：" + err.message : "");
+      }
+
+      /* ============ 聞く方：音量を通常より1〜2段階大きくする ============
+         audio 要素の音量は 1.0 が上限で、それ以上は上げられない。
+         そこで、取得した音声（Blob）は Web Audio の増幅（ゲイン）を通して
+         再生し、通常より1〜2段階大きく聞こえるようにする。
+         耳障りな割れを防ぐため、コンプレッサーも一緒にかける。
+         端末本体の音量上限を超えることはない。設定は不要で、最初から効く。 */
+      var LOUD_GAIN = 1.65; /* 通常の約1.65倍（音量1〜2段階分に相当） */
+      var audioCtx = null;
+      var loudSource = null; /* 増幅再生中の音源（新しい読み上げで止めるため） */
+      function getAudioCtx(){
+        try{
+          if (!audioCtx){
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+          }
+          return audioCtx;
+        }catch(e){ return null; }
+      }
+      /* 取得した音声を増幅して再生する。終わったら resolve、ダメなら reject */
+      function playBlobLoud(blob, seq){
+        var ctx = getAudioCtx();
+        if (!ctx || !blob.arrayBuffer || !ctx.decodeAudioData){
+          return Promise.reject(new Error("webaudio unsupported"));
+        }
+        var resume = (ctx.state === "suspended")
+          ? ctx.resume().then(function(){
+              if (ctx.state === "suspended"){
+                var err = new Error("audio blocked"); err.name = "NotAllowedError";
+                throw err;
+              }
+            })
+          : Promise.resolve();
+        return resume.then(function(){
+          return blob.arrayBuffer();
+        }).then(function(buf){
+          return ctx.decodeAudioData(buf);
+        }).then(function(decoded){
+          return new Promise(function(resolve, reject){
+            if (seq !== ttsSeq){ reject(new Error("superseded")); return; }
+            var src = ctx.createBufferSource();
+            src.buffer = decoded;
+            var gain = ctx.createGain();
+            gain.gain.value = LOUD_GAIN;
+            var comp = ctx.createDynamicsCompressor();
+            comp.threshold.value = -18;
+            comp.knee.value = 24;
+            comp.ratio.value = 8;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.25;
+            src.connect(gain);
+            gain.connect(comp);
+            comp.connect(ctx.destination);
+            loudSource = src;
+            src.onended = function(){
+              if (loudSource === src) loudSource = null;
+              if (seq !== ttsSeq) reject(new Error("superseded"));
+              else resolve();
+            };
+            try{ src.start(0); }
+            catch(e){ reject(e); }
+          });
+        });
+      }
+
+      function getAudio(){
+        if (!ttsAudio){
+          ttsAudio = new Audio();
+          ttsAudio.volume = 1; /* 直接再生の時も端末上限いっぱいにする */
+          ttsAudio.preload = "auto";
+          /* 送り元ページの情報を付けない（付けると Google が404を返すため）。
+             ページ全体の設定（meta）に加えて、要素側でも指定する */
+          try{ ttsAudio.referrerPolicy = "no-referrer"; }catch(e){}
+          try{ ttsAudio.setAttribute("referrerpolicy", "no-referrer"); }catch(e){}
+        }
+        return ttsAudio;
+      }
+      function stopTts(){
+        ttsSeq++;
+        if (loudSource){ try{ loudSource.stop(); }catch(e){} loudSource = null; }
+        if (ttsAudio){ try{ ttsAudio.pause(); }catch(e){} }
+        if ("speechSynthesis" in window){ try{ window.speechSynthesis.cancel(); }catch(e){} }
+      }
+
+      /* 自動再生が端末に止められた時のエラーか。
+         この場合は読み上げ自体の失敗ではないので、端末の音声には落とさない。 */
+      function isBlockedErr(err){
+        return !!err && (err.name === "NotAllowedError" || err.name === "AbortError");
+      }
+
+      /* 音声URLを再生し、終わったら resolve、ダメなら reject する。
+         読み込みが始まらないまま止まった場合も、待ち時間で見切る。 */
+      function playUrl(url, seq){
+        return new Promise(function(resolve, reject){
+          var a = getAudio();
+          var done = false;
+          var timer = setTimeout(function(){ finish(new Error("timeout")); }, 8000);
+          function finish(err){
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            a.onended = null; a.onerror = null; a.onplaying = null;
+            if (seq !== ttsSeq){ reject(new Error("superseded")); return; }
+            if (err) reject(err); else resolve();
+          }
+          a.onended = function(){ finish(null); };
+          a.onerror = function(){ finish(new Error("load error")); };
+          a.onplaying = function(){ /* 鳴り始めたら、読み込み待ちの見切りを延ばす */
+            clearTimeout(timer);
+            timer = setTimeout(function(){ finish(new Error("timeout")); }, 60000);
+          };
+          try{ a.src = url; }catch(e){ finish(e); return; }
+          var p = null;
+          try{ p = a.play(); }catch(e){ finish(e); return; }
+          if (p && p.catch) p.catch(function(err){ finish(err || new Error("play error")); });
+        });
+      }
+
+      /* Google読み上げの接続先候補（ホストと方式の組み合わせ） */
+      function ttsUrls(chunk, mm){
+        var q = "ie=UTF-8&tl=" + encodeURIComponent(gtCode(mm)) +
+                "&q=" + encodeURIComponent(chunk);
+        return [
+          "https://translate.google.com/translate_tts?" + q + "&client=tw-ob",
+          "https://translate.googleapis.com/translate_tts?" + q + "&client=tw-ob",
+          "https://translate.google.com/translate_tts?" + q + "&client=gtx"
+        ];
+      }
+
+      /* 方法1：音声ファイルを一度取得してから再生する。
+         取得にも送り元情報を付けない。取得できたら Blob のURLで再生する。 */
+      function fetchPlay(url, seq){
+        var dead = false;
+        var work = fetch(url, {
+          method: "GET",
+          mode: "no-cors",
+          credentials: "omit",
+          cache: "no-store",
+          referrerPolicy: "no-referrer"
+        }).then(function(res){
+          return res.blob();
+        }).then(function(blob){
+          if (dead) throw new Error("時間切れ");
+          if (!blob || !blob.size) throw new Error("音声ファイルが空でした");
+          /* まず増幅再生（通常より1〜2段階大きく）を試し、
+             対応していない端末では通常の再生に落とす */
+          return playBlobLoud(blob, seq).catch(function(err){
+            if (isBlockedErr(err) || seq !== ttsSeq) throw err;
+            var objUrl = URL.createObjectURL(blob);
+            function cleanup(){ try{ URL.revokeObjectURL(objUrl); }catch(e){} }
+            return playUrl(objUrl, seq).then(function(){
+              setTimeout(cleanup, 4000);
+            }, function(err2){
+              cleanup();
+              throw err2;
+            });
+          });
+        });
+        var limit = new Promise(function(resolve, reject){
+          setTimeout(function(){ dead = true; reject(new Error("時間切れ")); }, 15000);
+        });
+        return Promise.race([work, limit]);
+      }
+
+      /* 1つの塊を Google 読み上げで試す：方法1（取得して再生）→方法2（直接再生） */
+      function speakChunk(chunk, mm, seq){
+        var urls = ttsUrls(chunk, mm);
+        return fetchPlay(urls[0], seq).then(function(){
+          logStage("方法1（音声を取得して再生）", "成功");
+        }).catch(function(err){
+          if (isBlockedErr(err) || seq !== ttsSeq) throw err;
+          logStage("方法1（音声を取得して再生）", "失敗 ― " + errLabel(err));
+          var chain = Promise.reject(new Error("start"));
+          urls.forEach(function(u){
+            chain = chain.catch(function(prev){
+              if (prev && (isBlockedErr(prev) || seq !== ttsSeq)) throw prev;
+              return playUrl(u, seq);
+            });
+          });
+          return chain.then(function(){
+            logStage("方法2（直接再生）", "成功");
+          }, function(err2){
+            if (!isBlockedErr(err2)) logStage("方法2（直接再生）", "失敗 ― " + errLabel(err2));
+            throw err2;
+          });
+        });
+      }
+
+      function speak(text, mm){
+        var L = langByMm(mm);
+        stopTts();
+        var seq = ttsSeq;
+        ttsLog = [];
+        hideDiag();
+        setStatus("音声を準備しています…");
+        var chunks = splitForTts(text);
+        var blocked = false;
+        var chain = Promise.resolve();
+        chunks.forEach(function(chunk){
+          chain = chain.then(function(){
+            if (seq !== ttsSeq || blocked) return null;
+            return speakChunk(chunk, mm, seq).catch(function(err){
+              if (isBlockedErr(err)){
+                /* 自動再生が止められた時。ボタンからなら鳴る */
+                blocked = true;
+                logStage("再生", "ブラウザに止められました（ボタンからなら鳴ります）");
+                setStatus("音声を出すには「音声で聞かせる」ボタンを押してください。");
+                return null;
+              }
+              throw err; /* この塊は Google 読み上げが全滅 → 端末の音声へ */
+            });
+          });
+        });
+        /* 読み上げが終わったら解決する Promise を返す */
+        return new Promise(function(resolve){
+          var settled = false;
+          function done(){ if (!settled){ settled = true; resolve(); } }
+          chain.then(function(){
+            if (seq !== ttsSeq){ done(); return; }
+            if (blocked){ showDiag(); done(); return; }
+            hideDiag();
+            setStatus("");
+            done();
+          }).catch(function(){
+            if (seq !== ttsSeq){ done(); return; }
+            speakWithDevice(text, L, done);
+          });
+        });
+      }
+
+      /* 方法3：端末の音声で読む（ネット側の読み上げが全部使えない時の予備）。
+         ここで失敗した時だけ「端末に音声が入っていない」旨を結果に残す。
+         以前は方法1・2の失敗まで全部この表示になっていた。 */
+      function speakWithDevice(text, L, done){
+        var finished = false;
+        function finish(){ if (done && !finished){ finished = true; done(); } }
+        if (!("speechSynthesis" in window)){
+          logStage("方法3（端末の音声）", "この端末・ブラウザには無い機能です");
+          setStatus("音声を出せませんでした。結果は下の「音声の確認結果」に出ています。ネットの接続を確認するか、文字を相手に見せてください。", true);
+          showDiag();
+          finish();
+          return;
+        }
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = L.code;
+        var v = pickVoice(L.code);
+        if (v) u.voice = v;
+        u.volume = 1; /* 端末の音声でも上限いっぱいの音量にする */
+        u.rate = 0.88;
+        u.onstart = function(){
+          logStage("方法3（端末の音声）", "成功");
+          hideDiag();
+          setStatus("");
+        };
+        u.onend = function(){ finish(); };
+        u.onerror = function(ev){
+          logStage("方法3（端末の音声）", "失敗 ― " + L.ja + "の音声がこの端末に入っていない可能性があります" + (ev && ev.error ? "（" + ev.error + "）" : ""));
+          setStatus("音声を出せませんでした。結果は下の「音声の確認結果」に出ています。文字を相手に見せてください。", true);
+          showDiag();
+          finish();
+        };
+        try{ window.speechSynthesis.speak(u); }
+        catch(e){
+          logStage("方法3（端末の音声）", "失敗 ― " + errLabel(e));
+          setStatus("音声を出せませんでした。結果は下の「音声の確認結果」に出ています。文字を相手に見せてください。", true);
+          showDiag();
+          finish();
+        }
+      }
+      if ("speechSynthesis" in window){
+        window.speechSynthesis.onvoiceschanged = function(){};
+      }
+
+      /* ============ 無料翻訳 ============
+         長い文は一文ずつに区切って訳す方が伝わりやすいので、
+         まず文に分けてから順番に訳してつなげる。
+         【訳が端末でブレた原因と対策】
+         以前は、Google翻訳が失敗するとその塊だけ即座に予備の
+         MyMemory に切り替えていたため、端末やタイミングで
+         Google と MyMemory の訳が混ざり、同じ文でも違う訳が
+         出ていた。対策として、翻訳の取り方を次の形に固定した：
+           ・原則は Google 翻訳だけを使う
+           ・失敗したら少し待って Google を最大3回まで試し直す
+             （一時的な失敗では予備に切り替えない）
+           ・Google が完全に失敗した時だけ、予備（MyMemory）で
+             文全体を最初から訳し直す。1つの結果の中で
+             2つの翻訳が混ざることはない */
+      var NO_SPACE = { "ja":1, "zh-CN":1, "zh-TW":1, "my":1, "th":1, "lo":1, "km":1 };
+      function joinParts(parts, mm){ return parts.join(NO_SPACE[mm] ? "" : " "); }
+
+      function splitSentences(text){
+        var raw = text.replace(/\s+/g, " ").trim();
+        var parts = raw.match(/[^。．.!?！？။\n]+[。．.!?！？။]?/g) || [raw];
+        var sep = NO_SPACE[fromMm] ? "" : " ";
+        var chunks = [], cur = "";
+        parts.forEach(function(p){
+          p = p.trim();
+          if (!p) return;
+          while (p.length > 400){ /* 翻訳側の長さ上限に合わせて区切る */
+            var cut = p.lastIndexOf(" ", 400);
+            if (cut < 80) cut = 400;
+            chunks.push(p.slice(0, cut).trim());
+            p = p.slice(cut).trim();
+          }
+          if (cur && (cur + sep + p).length > 400){ chunks.push(cur); cur = p; }
+          else cur = cur ? cur + sep + p : p;
+        });
+        if (cur) chunks.push(cur);
+        return chunks.length ? chunks : [raw];
+      }
+
+      function translateGoogle(text, from, to){
+        var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" +
+                  encodeURIComponent(gtCode(from)) + "&tl=" + encodeURIComponent(gtCode(to)) +
+                  "&dt=t&q=" + encodeURIComponent(text);
+        return fetch(url).then(function(res){
+          if (!res.ok) throw new Error("http " + res.status);
+          return res.json();
+        }).then(function(data){
+          if (!data || !data[0]) throw new Error("empty");
+          var out = "";
+          data[0].forEach(function(seg){ if (seg && seg[0]) out += seg[0]; });
+          out = out.trim();
+          if (!out) throw new Error("empty");
+          return out;
+        });
+      }
+
+      function translateMyMemory(text, from, to){
+        var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+                  "&langpair=" + encodeURIComponent(from + "|" + to);
+        return fetch(url).then(function(res){
+          if (!res.ok) throw new Error("http " + res.status);
+          return res.json();
+        }).then(function(data){
+          var t = data && data.responseData && data.responseData.translatedText;
+          if (!t) throw new Error("empty");
+          if (/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(t)) throw new Error("quota");
+          return t;
+        });
+      }
+
+      /* Google翻訳で1つの塊を訳す。失敗したら少し待って試し直し、
+         最大3回まで Google だけを試す（予備には切り替えない） */
+      function translateGoogleRetry(text, from, to, attempt){
+        return translateGoogle(text, from, to).catch(function(err){
+          if (attempt >= 2) throw err;
+          var wait = (attempt === 0) ? 500 : 1200;
+          return new Promise(function(res){ setTimeout(res, wait); }).then(function(){
+            return translateGoogleRetry(text, from, to, attempt + 1);
+          });
+        });
+      }
+
+      /* 文の塊を全部、指定した翻訳方法で順番に訳す */
+      function translateAll(chunks, fn, from, to){
+        var results = [];
+        var chain = Promise.resolve();
+        chunks.forEach(function(c){
+          chain = chain.then(function(){
+            return fn(c, from, to).then(function(t){ results.push(t); });
+          });
+        });
+        return chain.then(function(){ return results; });
+      }
+
+      /* ============ 翻訳して表示 ============ */
+      function doTranslate(rawText){
+        var text = (rawText || "").trim();
+        if (!text){ setStatus("文が入っていません。話すか、打ってください。", true); return; }
+
+        setStatus("翻訳しています…");
+        var chunks = splitSentences(text);
+        /* 原則は Google 翻訳だけ（再試行つき）。Google が完全に
+           失敗した時だけ、予備（MyMemory）で文全体を訳し直す */
+        translateAll(chunks, function(c, f, t){
+          return translateGoogleRetry(c, f, t, 0);
+        }, fromMm, toMm).catch(function(){
+          return translateAll(chunks, translateMyMemory, fromMm, toMm);
+        }).then(function(results){
+          showResult(text, joinParts(results, toMm));
+        }).catch(function(){
+          setStatus("翻訳できませんでした。ネットの接続を確認するか、短い文でもう一度お試しください。無料翻訳の1日の上限に達した可能性もあります。", true);
+        });
+      }
+
+      function showResult(fromText, toText){
+        return renderResult(fromText, toText, fromMm, toMm);
+      }
+      /* 翻訳結果を表示して読み上げる。方向（fMm→tMm）を引数で受け取る。
+         戻り値は読み上げが終わったら解決する Promise。 */
+      function renderResult(fromText, toText, fMm, tMm){
+        var fromL = langByMm(fMm), toL = langByMm(tMm);
+        lastResult = { fromText: fromText, toText: toText, toMm: tMm };
+        resultEl.className = "result show" + (tMm === "my" ? " to-my" : "");
+        resultText.textContent = toText;
+        resultText.className = "r-text" + (tMm === "my" ? " my" : "");
+        resultText.dir = toL.rtl ? "rtl" : "ltr";
+        resultOrig.textContent = fromText;
+        resultOrig.dir = fromL.rtl ? "rtl" : "ltr";
+        resultOrigWrap.style.display = "";
+        speakBtn.disabled = false;
+        setStatus("");
+        if (resultEl.scrollIntoView){
+          try{ resultEl.scrollIntoView({ behavior:"smooth", block:"nearest" }); }catch(e){}
+        }
+        return speak(toText, tMm);
+      }
+
+      /* ============ 音声認識 ============
+         考えながら話せるよう、聞き取りは長めに続ける。
+         端末側が無音で自動終了しても、こちらで自動で聞き取り直し、
+         ユーザーがもう一度ボタンを押して止めるまで翻訳に進まない。 */
+      var recog = null;
+      var listening = false;     /* 聞き取り中か */
+      var stopWanted = false;    /* ユーザーがボタンで止めたか */
+      var fatalError = false;    /* 許可なし等のエラーで終わったか */
+      var restartTimer = null;
+      var restartCount = 0;
+      var MAX_RESTARTS = 40;     /* 自動の聞き取り直しは最大40回まで（約数分） */
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+      /* ============ 聞き取り結果の信用チェック ============
+         聞き取りがあいまいだと、話した内容と全然違う文
+         （例：適当に話したのに「逮捕された」）がそのまま
+         翻訳されて出てしまうことがある。そのため、聞き取れた
+         文をそのまま信じず、次の目安で信用できるかを確認し、
+         引っかかったら翻訳には進まず、案内だけを出す：
+           ① 端末が信用度（confidence）を返している場合、
+              文字数で重み付けした平均が SPEECH_MIN_CONFIDENCE
+              未満なら信用しない
+           ② 文字・数字が2つ未満（極端に短い）なら信用しない
+           ③ 記号ばかりで文字・数字の割合が半分未満なら信用しない
+           ④ 「えー」「あー」「ん」だけなど、意味のある言葉に
+              なっていないものは信用しない
+         信用度が取れない端末（confidence が無い、または 0 の
+         場合。Android の Chrome などはこちらになることが多い）
+         では ① は判定に使わず、②〜④ の「明らかにおかしい
+         場合」だけを止める。短くても意味のある言葉
+         （「はい」「ありがとう」など）は通す。 */
+      var SPEECH_MIN_CONFIDENCE = 0.2; /* 信用度の下限（0〜1）。20%以上の確かさなら訳し、20%未満の時だけ止める */
+      var SPEECH_RETRY_MSG = "うまく聞き取れませんでした。もう一度、はっきり話してください";
+      function assessSpeech(segments, text){
+        var meaningful = text.match(/[\p{L}\p{N}]/gu);
+        var meaningfulLen = meaningful ? meaningful.length : 0;
+        /* ② 極端に短いものは、意味のある言葉として扱わない */
+        if (meaningfulLen < 2) return { ok:false };
+        /* ③ 記号ばかりになっていないか */
+        var compact = text.replace(/\s/g, "");
+        if (!compact || meaningfulLen / compact.length < 0.5) return { ok:false };
+        /* ④ 感動詞・相づちだけのものは文として扱わない */
+        var core = text.replace(/[\s。、．,.!?！？・…ー~〜「」『』（）()]/g, "");
+        if (/^(え|あ|う|お|ん|えっと|あの|その|うん)+$/.test(core)) return { ok:false };
+        if (core.length >= 2 && /^(.)\1+$/.test(core) && "あいうえおん".indexOf(core.charAt(0)) >= 0) return { ok:false };
+        /* ① 信用度（取れる端末だけ） */
+        var totalChars = 0, weighted = 0, hasConf = false;
+        (segments || []).forEach(function(seg){
+          var t = (seg && seg.transcript ? String(seg.transcript) : "").replace(/\s/g, "");
+          if (!t) return;
+          var c = seg ? seg.confidence : undefined;
+          if (typeof c === "number" && isFinite(c) && c > 0){
+            hasConf = true;
+            totalChars += t.length;
+            weighted += c * t.length;
+          }
+        });
+        if (hasConf && totalChars > 0 && weighted / totalChars < SPEECH_MIN_CONFIDENCE){
+          return { ok:false };
+        }
+        return { ok:true };
+      }
+
+      /* ============ 話す方：周りの雑音への備え ============
+         聞き取りを始める前に、端末・ブラウザが対応している項目だけを
+         確認して、マイクの「雑音抑制」「エコー除去」「自動音量調整」を
+         有効にして開き、トラックへ明示的に適用する。
+         ただし、音声認識そのものは端末・ブラウザ側の機能が自分の
+         マイクで動くため、この設定が認識にどこまで効くかは端末や
+         ブラウザによって違う（効かない端末もある）。そのため画面の
+         説明でも「効く」とは断定せず、効き方が端末・ブラウザで
+         違うことが分かる表現にしている。
+         マイクを掴んだままにすると競合して聞き取りが止まる端末が
+         あるため、適用したらすぐ手放してから聞き取りを開始する。
+         対応していない端末では、そのまま聞き取りに進む。 */
+      function openMicWithNoiseSuppression(){
+        try{
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+            return Promise.resolve();
+          }
+          /* 端末・ブラウザが対応している項目だけを有効にする */
+          var supported = {};
+          try{
+            if (navigator.mediaDevices.getSupportedConstraints){
+              supported = navigator.mediaDevices.getSupportedConstraints() || {};
+            }
+          }catch(e){}
+          var audio = {};
+          if (supported.noiseSuppression) audio.noiseSuppression = true;  /* 周りの雑音を抑える */
+          if (supported.echoCancellation) audio.echoCancellation = true;  /* スピーカーの音の回り込みを消す */
+          if (supported.autoGainControl) audio.autoGainControl = true;    /* 小さい声を持ち上げ、大きい音は抑える */
+          if (!Object.keys(audio).length) return Promise.resolve();
+          return navigator.mediaDevices.getUserMedia({ audio: audio }).then(function(stream){
+            var tracks = [];
+            try{ tracks = stream.getAudioTracks(); }catch(e){}
+            var track = tracks[0];
+            /* 開いたマイクにも同じ設定を明示的に適用してから手放す */
+            var applied = (track && track.applyConstraints)
+              ? track.applyConstraints(audio).catch(function(){})
+              : Promise.resolve();
+            return applied.then(function(){
+              try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+            });
+          }).catch(function(){
+            /* 許可が取れなくても、聞き取り自体はそのまま試す */
+          });
+        }catch(e){
+          return Promise.resolve();
+        }
+      }
+
+      function uiListening(on){
+        if (on){
+          micBtn.classList.add("listening");
+          micLabel.textContent = "押して終わる";
+        } else {
+          micBtn.classList.remove("listening");
+          micLabel.textContent = "押して話す";
+        }
+      }
+      function endSession(){
+        listening = false;
+        if (restartTimer){ clearTimeout(restartTimer); restartTimer = null; }
+        uiListening(false);
+      }
+      micBtn.addEventListener("click", function(){
+        if (listening){ /* もう一度押したら終わりにして翻訳する */
+          stopWanted = true;
+          if (restartTimer){ clearTimeout(restartTimer); restartTimer = null; }
+          if (recog) try{ recog.stop(); }catch(e){}
+          return;
+        }
+        if (!SR){
+          setStatus("この端末・ブラウザでは声の聞き取りが使えません。下の欄に打って翻訳してください。", true);
+          typeInput.focus();
+          return;
+        }
+        var fromL = langByMm(fromMm);
+        var finalText = "";
+        var finalSegments = []; /* 確定した聞き取り（文と信用度） */
+        stopWanted = false;
+        fatalError = false;
+        restartCount = 0;
+        recog = new SR();
+        recog.lang = fromL.code;
+        recog.continuous = true;      /* 長く聞き続ける設定 */
+        recog.interimResults = true;
+        recog.maxAlternatives = 1;
+        recog.onstart = function(){
+          listening = true;
+          uiListening(true);
+          setStatus("聞いています。考えながら、ゆっくり話して大丈夫です。終わったら、もう一度ボタンを押してください。");
+        };
+        recog.onresult = function(ev){
+          var interim = "";
+          for (var i=ev.resultIndex;i<ev.results.length;i++){
+            if (ev.results[i].isFinal){
+              finalText += ev.results[i][0].transcript;
+              finalSegments.push({
+                transcript: ev.results[i][0].transcript,
+                confidence: ev.results[i][0].confidence
+              });
+            }
+            else interim += ev.results[i][0].transcript;
+          }
+          if (interim) setStatus("聞き取り中： " + (finalText + interim));
+        };
+        recog.onerror = function(ev){
+          if (ev.error === "aborted") return; /* 自分で止めた時は何もしない */
+          if (ev.error === "no-speech") return; /* 無音の時は onend で聞き取り直す */
+          stopWanted = true;
+          fatalError = true;
+          endSession();
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed"){
+            setStatus("マイクの許可が必要です。ブラウザの設定でマイクを許可してください。打って翻訳することもできます。", true);
+          } else if (ev.error === "language-not-supported"){
+            setStatus("この端末では" + langByMm(fromMm).ja + "の聞き取りに対応していません。打って翻訳してください。", true);
+          } else if (ev.error === "audio-capture"){
+            setStatus("マイクが見つかりませんでした。打って翻訳してください。", true);
+          } else {
+            setStatus("聞き取りでエラーが起きました。打って翻訳することもできます。", true);
+          }
+        };
+        recog.onend = function(){
+          if (fatalError){ endSession(); return; } /* エラー表示は onerror 側で済んでいる */
+          if (!stopWanted && restartCount < MAX_RESTARTS){
+            /* 端末が勝手に切っても、少し待って聞き取り直す（考え中の間でも切れない） */
+            restartCount++;
+            restartTimer = setTimeout(function(){
+              if (!stopWanted && recog){
+                try{ recog.start(); }catch(e){}
+              }
+            }, 350);
+            return;
+          }
+          var wasListening = listening || stopWanted;
+          endSession();
+          if (wasListening && finalText.trim()){
+            /* 信用できない聞き取りは訳さない。関係ない変な文が
+               翻訳結果として出るのを防ぐため、案内だけを出す。
+               信用度が20%以上なら訳し、20%未満の時だけ止める。
+               信用度が取れない端末では、明らかにおかしい場合
+               （極端に短い・記号ばかり・意味になっていない）
+               だけがここで止まる。 */
+            if (!assessSpeech(finalSegments, finalText.trim()).ok){
+              setStatus(SPEECH_RETRY_MSG, true);
+              return;
+            }
+            setStatus("聞き取りました： " + finalText.trim());
+            doTranslate(finalText);
+          } else if (wasListening && stopWanted){
+            setStatus("声が聞き取れませんでした。もう一度、近くではっきり話してください。", true);
+          }
+        };
+        listening = true;
+        uiListening(true);
+        setStatus("聞いています。考えながら、ゆっくり話して大丈夫です。終わったら、もう一度ボタンを押してください。");
+        /* 対応している端末では雑音を抑える設定を入れてから聞き取りを始める */
+        openMicWithNoiseSuppression().then(function(){
+          if (fatalError) return;
+          if (stopWanted){ endSession(); setStatus("ボタンを押して話してください。終わったら、もう一度押してください。"); return; }
+          try{ recog.start(); }
+          catch(e){ endSession(); setStatus("マイクを始められませんでした。", true); }
+        });
+      });
+
+      /* ============ 打って翻訳 ============ */
+      document.getElementById("translateBtn").addEventListener("click", function(){
+        doTranslate(typeInput.value);
+      });
+
+      /* ============ 写真で翻訳（文字の読み取り） ============
+         無料でできる方法として、ブラウザの中で動く無料ライブラリ
+         Tesseract.js で写真の文字を読み取る（OCR）。
+         読み取った文字は、いま設定してある言葉の組み合わせ
+         （左＝写真の文字の言葉 → 右＝訳す言葉）で、そのまま
+         既存の翻訳（doTranslate）に渡す。結果は大きな文字で出て、
+         読み上げも既存の仕組みで自動で鳴り、「音声で聞かせる」
+         ボタンでもう一度聞ける。
+         初回は言葉のデータをネットから読み込むため時間がかかる。 */
+      var OCR_LANG = {
+        "ja":"jpn", "en":"eng", "zh-CN":"chi_sim", "zh-TW":"chi_tra",
+        "ko":"kor", "my":"mya", "th":"tha", "vi":"vie", "id":"ind",
+        "ms":"msa", "tl":"eng", "km":"khm", "lo":"lao", "hi":"hin",
+        "bn":"ben", "ur":"urd", "ne":"nep", "si":"sin", "ta":"tam",
+        "mn":"mon", "es":"spa", "pt":"por", "fr":"fra", "de":"deu",
+        "it":"ita", "nl":"nld", "ru":"rus", "uk":"ukr", "pl":"pol",
+        "tr":"tur", "ar":"ara", "fa":"fas", "iw":"heb", "sw":"swa",
+        "am":"amh", "uz":"uzb", "kk":"kaz", "sv":"swe", "no":"nor",
+        "da":"dan", "fi":"fin"
+      };
+      var cameraBtn = document.getElementById("cameraBtn");
+      var cameraInput = document.getElementById("cameraInput");
+      var cameraStatus = document.getElementById("cameraStatus");
+      var cameraPreviewWrap = document.getElementById("cameraPreviewWrap");
+      var cameraPreview = document.getElementById("cameraPreview");
+      var cameraProgress = document.getElementById("cameraProgress");
+      var cameraProgressBar = document.getElementById("cameraProgressBar");
+      var cameraOcr = document.getElementById("cameraOcr");
+      var cameraOcrText = document.getElementById("cameraOcrText");
+      var ocrBusy = false;
+      var previewUrl = null;
+
+      function setCameraStatus(msg, isErr){
+        cameraStatus.textContent = msg || "";
+        cameraStatus.className = "camera-status" + (isErr ? " err" : "");
+      }
+      function setCameraProgress(pct){
+        if (pct === null){ cameraProgress.hidden = true; cameraProgressBar.style.width = "0%"; return; }
+        cameraProgress.hidden = false;
+        cameraProgressBar.style.width = Math.max(0, Math.min(100, Math.round(pct))) + "%";
+      }
+
+      /* ============ 読み取り結果の信用チェック ============
+         文字のない写真でも、読み取り側が模様を文字と間違えて
+         でたらめな文字列を返すことがある（実際にテーブルの写真で
+         大量のゴミ文字が出て、そのまま翻訳されてしまった）。
+         そのため、読み取れた文字列をそのまま信じず、次の目安で
+         信用できるかを確認し、1つでも引っかかったら翻訳には
+         進まず、撮り直しの案内だけを出す：
+           ① 全体の自信度（Tesseract が返す confidence）が
+              OCR_MIN_CONFIDENCE 未満
+           ② 単語ごとの自信度が OCR_WORD_MIN_CONFIDENCE 以上の
+              「信用できる単語」の文字数が、全体の半分未満
+           ③ 記号ばかりで、文字・数字の割合が6割未満
+           ④ 記号だけの断片や1文字だけの断片が多く、
+              文の形になっていない
+         自信度が返らない読み取り結果では ③④ だけで判定する。 */
+      var OCR_MIN_CONFIDENCE = 55;      /* 全体の自信度の下限（0〜100） */
+      var OCR_WORD_MIN_CONFIDENCE = 60; /* 単語ごとの自信度の下限（0〜100） */
+      function assessOcrText(text, data){
+        var compact = text.replace(/\s/g, "");
+        if (compact.length < 2) return { ok:false };
+        /* ① 全体の自信度 */
+        if (data && typeof data.confidence === "number" && data.confidence < OCR_MIN_CONFIDENCE){
+          return { ok:false };
+        }
+        /* ② 単語ごとの自信度 */
+        if (data && data.words && data.words.length){
+          var totalChars = 0, goodChars = 0;
+          data.words.forEach(function(w){
+            var t = (w && w.text ? String(w.text) : "").replace(/\s/g, "");
+            if (!t) return;
+            totalChars += t.length;
+            if (typeof w.confidence === "number" && w.confidence >= OCR_WORD_MIN_CONFIDENCE){
+              goodChars += t.length;
+            }
+          });
+          if (totalChars >= 8 && goodChars / totalChars < 0.5) return { ok:false };
+        }
+        /* ③ 記号ばかりになっていないか（文字・数字の割合） */
+        var letters = compact.match(/[\p{L}\p{N}\p{M}]/gu);
+        var letterRatio = (letters ? letters.length : 0) / compact.length;
+        if (letterRatio < 0.6) return { ok:false };
+        /* ④ バラバラな断片ばかりで文になっていないか */
+        var tokens = text.split(/\s+/).filter(function(t){ return t.length; });
+        if (tokens.length >= 5){
+          var junk = 0, single = 0;
+          tokens.forEach(function(t){
+            var ls = t.match(/[\p{L}\p{N}\p{M}]/gu);
+            var n = ls ? ls.length : 0;
+            if (n === 0 || n / t.length < 0.5) junk++;
+            if (t.length === 1) single++;
+          });
+          if (junk / tokens.length > 0.45) return { ok:false };
+          if (single / tokens.length > 0.35) return { ok:false };
+        }
+        return { ok:true };
+      }
+
+      cameraBtn.addEventListener("click", function(){
+        if (ocrBusy) return;
+        cameraInput.click(); /* 端末の選択画面で「カメラで撮る」「写真から選ぶ」の両方が選べる */
+      });
+
+      cameraInput.addEventListener("change", function(){
+        var file = cameraInput.files && cameraInput.files[0];
+        cameraInput.value = ""; /* 同じ写真を続けて選んでも反応するよう戻す */
+        if (!file) return;
+        if (!window.Tesseract || (typeof window.Tesseract.recognize !== "function" && typeof window.Tesseract.createWorker !== "function")){
+          setCameraStatus("文字を読み取る準備ができませんでした。ネットの接続を確認して、ページを開き直してください。", true);
+          return;
+        }
+        /* 写真のプレビュー */
+        try{
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          previewUrl = URL.createObjectURL(file);
+          cameraPreview.src = previewUrl;
+          cameraPreviewWrap.hidden = false;
+        }catch(e){}
+        cameraOcr.hidden = true;
+        ocrBusy = true;
+        cameraBtn.disabled = true;
+        setCameraProgress(0);
+        setCameraStatus("文字を読み取っています… 初めての時は少し時間がかかります。");
+
+        var primary = OCR_LANG[fromMm] || "eng";
+        /* 看板などには英語も混ざることが多いので、英語以外は英語も一緒に読み取る */
+        var ocrLang = (primary === "eng") ? "eng" : primary + "+eng";
+        var fromL = langByMm(fromMm), toL = langByMm(toMm);
+
+        var ocrLogger = function(m){
+          if (!m) return;
+          if (m.status === "recognizing text" && typeof m.progress === "number"){
+            setCameraProgress(m.progress * 100);
+            setCameraStatus("文字を読み取っています… " + Math.round(m.progress * 100) + "%");
+          } else if (m.status && m.status.indexOf("loading") === 0){
+            setCameraStatus("読み取りの準備をしています…（初めての時は時間がかかります）");
+          }
+        };
+        var ocrPromise;
+        if (typeof window.Tesseract.recognize === "function"){
+          ocrPromise = window.Tesseract.recognize(file, ocrLang, { logger: ocrLogger });
+        } else if (typeof window.Tesseract.createWorker === "function"){
+          ocrPromise = window.Tesseract.createWorker(ocrLang, 1, { logger: ocrLogger }).then(function(worker){
+            return worker.recognize(file).then(function(r){
+              try{ worker.terminate(); }catch(e){}
+              return r;
+            });
+          });
+        } else {
+          ocrPromise = Promise.reject(new Error("tesseract unavailable"));
+        }
+        ocrPromise.then(function(result){
+          ocrBusy = false;
+          cameraBtn.disabled = false;
+          setCameraProgress(null);
+          var text = (result && result.data && result.data.text ? result.data.text : "")
+            .replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
+          if (!text){
+            setCameraStatus("文字が読み取れませんでした。文字がはっきり写るように撮り直してください", true);
+            return;
+          }
+          /* 信用できない読み取り結果は採用しない。
+             でたらめな文字を「読み取った文字」として出したり、
+             そのまま翻訳したりせず、撮り直しの案内だけを出す。 */
+          if (!assessOcrText(text, result && result.data).ok){
+            cameraOcr.hidden = true;
+            setCameraStatus("文字が読み取れませんでした。文字がはっきり写るように撮り直してください", true);
+            return;
+          }
+          cameraOcrText.textContent = text;
+          cameraOcrText.dir = fromL.rtl ? "rtl" : "ltr";
+          cameraOcrText.classList.toggle("my", fromMm === "my");
+          cameraOcr.hidden = false;
+          setCameraStatus(fromL.ja + "の文字を読み取りました。" + toL.ja + "に翻訳します。");
+          doTranslate(text.replace(/\n/g, " "));
+          if (resultEl && resultEl.scrollIntoView){
+            try{ resultEl.scrollIntoView({ behavior:"smooth", block:"nearest" }); }catch(e){}
+          }
+        }).catch(function(){
+          ocrBusy = false;
+          cameraBtn.disabled = false;
+          setCameraProgress(null);
+          setCameraStatus("文字を読み取れませんでした。ネットの接続を確認するか、もう一度撮り直してください。", true);
+        });
+      });
+
+      /* ============ 結果のボタン ============ */
+      document.getElementById("speakBtn").addEventListener("click", function(){
+        if (lastResult) speak(lastResult.toText, lastResult.toMm);
+      });
+    })();
+    </script>
+  </body>
+</html>
